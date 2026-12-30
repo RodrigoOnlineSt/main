@@ -1,5 +1,4 @@
-
-   <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -41,6 +40,17 @@
 .notificacao-bar.fx-glow{animation:siteNotifBounce .7s ease-out both,siteNotifGlow 1.7s ease-in-out .7s 2}
 .notificacao-bar.fx-none{animation:none}
 @media(prefers-reduced-motion:reduce){.notificacao-bar[class*="fx-"]{animation:none!important}}
+
+
+.card-btn.card-duplo{grid-column:span 2;max-width:100%;width:100%;transform:none}
+.card-btn.card-duplo:hover{transform:scale(1.015)}
+.card-btn.card-duplo .card-capa{height:150px}
+.card-btn.card-duplo .card-titulo{font-size:1.18em;padding:15px 10px}
+@media(max-width:700px){
+ .conteudos{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .card-btn.card-duplo{grid-column:1/-1;max-width:100%}
+ .card-btn.card-duplo .card-capa{height:clamp(125px,34vw,190px)}
+}
 
 </style>
 </head>
@@ -153,9 +163,9 @@ db.collection("notificacoes").onSnapshot(s=>{listaNotificacoesCache=[];s.forEach
 /* Cards publicados pelo painel ADM */
 const conteudosDiv=document.getElementById("conteudos");
 function dataAtualizacaoCard(d){for(const k of ["updatedAt","atualizadoEm","updated","dataAtualizacao","ultimaAtualizacao","data"]){if(d[k]){const n=dataParaMs(d[k]);if(n)return n}}return 0}
-function renderizaCards(lista){conteudosDiv.innerHTML="";if(!lista.length){conteudosDiv.innerHTML="<div style='color:#7dc6ff;margin:36px 0 16px;text-align:center'>Nenhum conteúdo encontrado.<br>⭐</div>";return}lista.forEach((d,i)=>{const b=document.createElement("button");b.className="card-btn";b.style.animation=`zoomList .54s ${i*.07}s backwards`;b.onclick=()=>location.search="?id="+encodeURIComponent(d.id);const capa=d.capa||(Array.isArray(d.fotos)?d.fotos[0]:"");b.innerHTML=(capa?`<img class="card-capa" src="${escaparHTML(capa)}" alt="">`:`<div class="card-capa"></div>`)+`<div class="card-titulo">${escaparHTML(d.titulo||"")}</div>`;conteudosDiv.appendChild(b)})}
+function renderizaCards(lista){conteudosDiv.innerHTML="";if(!lista.length){conteudosDiv.innerHTML="<div style='color:#7dc6ff;margin:36px 0 16px;text-align:center'>Nenhum conteúdo encontrado.<br>⭐</div>";return}lista.forEach((d,i)=>{const b=document.createElement("button");b.className="card-btn"+(d.larguraDupla?" card-duplo":"");b.style.animation=`zoomList .54s ${i*.07}s backwards`;b.onclick=()=>location.search="?id="+encodeURIComponent(d.id);const capa=d.capa||(Array.isArray(d.fotos)?d.fotos[0]:"");b.innerHTML=(capa?`<img class="card-capa" src="${escaparHTML(capa)}" alt="">`:`<div class="card-capa"></div>`)+`<div class="card-titulo">${escaparHTML(d.titulo||"")}</div>`;conteudosDiv.appendChild(b)})}
 db.collection("conteudos").onSnapshot(s=>{const lista=[];s.forEach(doc=>{const d=doc.data();if(d.ativo!==false)lista.push({id:doc.id,...d})});const temOrdemManual=lista.some(d=>Number(d.ordem)>0);
- if(temOrdemManual)lista.sort((a,b)=>(Number(a.ordem)||999999)-(Number(b.ordem)||999999)||dataAtualizacaoCard(b)-dataAtualizacaoCard(a));
+ if(temOrdemManual)lista.sort((a,b)=>{const oa=Number(a.ordem)||0,ob=Number(b.ordem)||0;return oa-ob||dataAtualizacaoCard(b)-dataAtualizacaoCard(a)});
  else lista.sort((a,b)=>dataAtualizacaoCard(b)-dataAtualizacaoCard(a));
  renderizaCards(lista)},e=>console.warn("Falha ao carregar cards",e));
 function mostrarConteudo(id){db.collection("conteudos").doc(id).get().then(doc=>{if(!doc.exists){document.body.innerHTML="<div style='color:white;text-align:center;margin:40px'>Conteúdo não encontrado</div>";return}document.open();document.write(doc.data().html||"");document.close()}).catch(e=>console.error(e))}
@@ -184,7 +194,13 @@ function atualizarSlides(){wrapper.innerHTML=listaVideos.map((v,i)=>`<div style=
 function moverSlide(n){if(!listaVideos.length)return;indiceAtual=(n+listaVideos.length)%listaVideos.length;wrapper.style.transform=`translateX(-${indiceAtual*100}%)`;playerAPI.forEach((p,i)=>{if(p&&p.pauseVideo&&i!==indiceAtual)try{p.pauseVideo()}catch(e){}})}
 document.getElementById("btnNext").onclick=()=>moverSlide(indiceAtual+1);document.getElementById("btnPrev").onclick=()=>moverSlide(indiceAtual-1);carregarAPI();
 </script>
-  
+
+
+
+
+
+
+   
     <!-- SISTEMA AUTOMÁTICO DE ÁUDIO - SEM BOTÃO -->
 <script>
 (function () {
