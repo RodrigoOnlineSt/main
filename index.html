@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -157,8 +158,83 @@ function mostrarNotificacao(d){
  const duracaoInformada=Number(d.duracao);const duracao=Number.isFinite(duracaoInformada)&&duracaoInformada>0?duracaoInformada:8;
  notificacaoTimerFim=setTimeout(esconderNotificacao,duracao*1000);
 }
-function atualizarNotificacaoAtual(){const lista=listaNotificacoesCache.filter(notificacaoValida).sort((a,b)=>{const x=Number(a.ordem)||0,y=Number(b.ordem)||0;return x!==y?x-y:dataParaMs(b.data)-dataParaMs(a.data)});if(!lista.length){if(notificacaoAtualId)esconderNotificacao();return}const d=lista[0];if(notificacaoAtualId===d.id)return;notificacaoAtualId=d.id;const atraso=Number(d.atraso)||0;clearTimeout(notificacaoTimerAtraso);if(atraso>0)notificacaoTimerAtraso=setTimeout(()=>mostrarNotificacao(d),atraso*1000);else mostrarNotificacao(d)}
-db.collection("notificacoes").onSnapshot(s=>{listaNotificacoesCache=[];s.forEach(doc=>listaNotificacoesCache.push({id:doc.id,...doc.data()}));atualizarNotificacaoAtual()},e=>console.warn("Falha ao carregar notificações",e));setInterval(atualizarNotificacaoAtual,30000);
+/* Prioridade de programação: AGRUPAMENTO > INDIVIDUAL.
+   A configuração semanal do Painel ADM é observada em tempo real.
+   Se o dia estiver em modo agrupamento e houver grupo válido na janela,
+   somente a publicação atual do grupo pode aparecer. A programação individual
+   é usada como alternativa quando não existe grupo ativo para aquele horário. */
+let gruposNotificacoesCache=[];
+let controleNotificacoesCache={ativo:true,dias:[]};
+let chaveNotificacaoAtual="";
+function ggSiteDiaDentroPeriodo(g,agora=new Date()){
+ const hoje=`${agora.getFullYear()}-${String(agora.getMonth()+1).padStart(2,"0")}-${String(agora.getDate()).padStart(2,"0")}`;
+ return (!g.dataInicio||hoje>=g.dataInicio)&&(!g.dataFim||hoje<=g.dataFim);
+}
+function ggSiteGrupoNaJanela(g,agora=new Date()){
+ if(g.ativo===false||!ggSiteDiaDentroPeriodo(g,agora))return false;
+ if(Array.isArray(g.agendaSemanal)&&g.agendaSemanal.length){
+  const a=g.agendaSemanal.find(x=>Number(x.dia)===agora.getDay()&&x.ativo!==false);
+  if(!a||!a.inicio||!a.fim)return false;
+  const hh=String(agora.getHours()).padStart(2,"0")+":"+String(agora.getMinutes()).padStart(2,"0");
+  return hh>=a.inicio&&hh<a.fim;
+ }
+ const inicio=g.dataInicio&&g.horaInicio?new Date(g.dataInicio+"T"+g.horaInicio+":00").getTime():null;
+ const fim=g.dataFim&&g.horaFim?new Date(g.dataFim+"T"+g.horaFim+":00").getTime():null;
+ return inicio!==null&&fim!==null&&agora.getTime()>=inicio&&agora.getTime()<fim;
+}
+function grupoPrioritarioAgora(){
+ if(controleNotificacoesCache.ativo===false)return null;
+ const regra=controleNotificacoesCache.dias?.[new Date().getDay()];
+ if(!regra||regra.ativo===false||regra.modo!=="agrupamento")return null;
+ const ativos=gruposNotificacoesCache.filter(g=>ggSiteGrupoNaJanela(g));
+ ativos.sort((a,b)=>dataParaMs(b.atualizadoEm)-dataParaMs(a.atualizadoEm));
+ return ativos[0]||null;
+}
+function atualizarNotificacaoAtual(){
+ const grupo=grupoPrioritarioAgora();
+ let d=null,usarGrupo=!!grupo;
+ if(grupo){
+  // O grupo pode estar entre dois itens. Nesse intervalo não cai para individual.
+  const docId=grupo.execucaoUltimoDocumento;
+  if(docId&&grupo.execucaoStatus==="executando"){
+   const candidata=listaNotificacoesCache.find(x=>x.id===docId&&x.publicadaPorGrupo===true&&x.grupoOrigemId===grupo.id&&x.grupoExecucaoId===grupo.execucaoId);
+   if(candidata){
+    const publicada=dataParaMs(candidata.grupoPublicadaEm)||dataParaMs(grupo.execucaoUltimoDisparoEm);
+    const duracao=Math.max(1,Number(candidata.duracao)||8);
+    if(publicada&&Date.now()<publicada+duracao*1000)d=candidata;
+   }
+  }
+  if(!d){if(notificacaoAtualId)esconderNotificacao();chaveNotificacaoAtual="";return;}
+ }else{
+  const lista=listaNotificacoesCache.filter(x=>x.publicadaPorGrupo!==true&&notificacaoValida(x)).sort((a,b)=>{
+   const x=Number(a.ordem)||0,y=Number(b.ordem)||0;
+   return x!==y?x-y:dataParaMs(b.data)-dataParaMs(a.data);
+  });
+  d=lista[0]||null;
+ }
+ if(!d){if(notificacaoAtualId)esconderNotificacao();chaveNotificacaoAtual="";return;}
+ const chave=usarGrupo?`${d.id}|${d.grupoExecucaoId||""}|${dataParaMs(d.grupoPublicadaEm)}`:d.id;
+ if(usarGrupo ? chave===chaveNotificacaoAtual : notificacaoAtualId===d.id)return;
+ chaveNotificacaoAtual=chave;notificacaoAtualId=d.id;
+ const atraso=usarGrupo?0:(Number(d.atraso)||0);
+ clearTimeout(notificacaoTimerAtraso);
+ if(atraso>0)notificacaoTimerAtraso=setTimeout(()=>mostrarNotificacao(d),atraso*1000);
+ else mostrarNotificacao(d);
+}
+db.collection("notificacoes").onSnapshot(s=>{
+ listaNotificacoesCache=[];s.forEach(doc=>listaNotificacoesCache.push({id:doc.id,...doc.data()}));
+ atualizarNotificacaoAtual();
+},e=>console.warn("Falha ao carregar notificações",e));
+db.collection("grupos_notificacoes").onSnapshot(s=>{
+ gruposNotificacoesCache=[];s.forEach(doc=>gruposNotificacoesCache.push({id:doc.id,...doc.data()}));
+ atualizarNotificacaoAtual();
+},e=>console.warn("Falha ao carregar grupos de notificações",e));
+db.collection("configuracao_notificacoes").doc("controle_semanal").onSnapshot(s=>{
+ if(s.exists){const d=s.data()||{};controleNotificacoesCache={ativo:d.ativo!==false,dias:Array.isArray(d.dias)?d.dias:[]};}
+ else controleNotificacoesCache={ativo:true,dias:[]};
+ atualizarNotificacaoAtual();
+},e=>console.warn("Falha ao carregar prioridade semanal",e));
+setInterval(atualizarNotificacaoAtual,30000);
 
 /* Cards publicados pelo painel ADM */
 const conteudosDiv=document.getElementById("conteudos");
@@ -194,10 +270,6 @@ function atualizarSlides(){wrapper.innerHTML=listaVideos.map((v,i)=>`<div style=
 function moverSlide(n){if(!listaVideos.length)return;indiceAtual=(n+listaVideos.length)%listaVideos.length;wrapper.style.transform=`translateX(-${indiceAtual*100}%)`;playerAPI.forEach((p,i)=>{if(p&&p.pauseVideo&&i!==indiceAtual)try{p.pauseVideo()}catch(e){}})}
 document.getElementById("btnNext").onclick=()=>moverSlide(indiceAtual+1);document.getElementById("btnPrev").onclick=()=>moverSlide(indiceAtual-1);carregarAPI();
 </script>
-
-
-
-
 
 
    
